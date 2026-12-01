@@ -179,8 +179,8 @@ async function loadCropActivity(cropId, bodyEl) {
     } catch (e) { /* silencioso */ }
 
     const inputRows = inputs.length
-        ? inputs.map((x) => `<tr><td>${x.application_date || '—'}</td><td>${x.supply_name || x.input_type || '—'}</td><td>${x.quantity} ${x.unit || ''}</td><td>${x.notes || '—'}</td></tr>`).join('')
-        : '<tr><td colspan="4" class="text-muted">Sin insumos registrados.</td></tr>';
+        ? inputs.map((x) => `<tr><td>${x.application_date || '—'}</td><td>${x.supply_name || x.input_type || '—'}</td><td>${x.quantity} ${x.unit || ''}</td><td>${x.notes || '—'}</td><td><div class="d-flex gap-1 flex-nowrap"><button class="btn btn-sm btn-outline-secondary" onclick="editCropInput(${cropId}, ${x.id})">Editar</button><button class="btn btn-sm btn-outline-danger" onclick="deleteCropInput(${cropId}, ${x.id})">Eliminar</button></div></td></tr>`).join('')
+        : '<tr><td colspan="5" class="text-muted">Sin insumos registrados.</td></tr>';
     const laborRows = labors.length
         ? labors.map((l) => `<tr><td>${l.fecha_programada || '—'}</td><td>${l.nombre || '—'}</td><td>${l.estado || '—'}</td><td>${(l.responsables_nombres || []).join(', ') || '—'}</td><td>${l.observaciones || '—'}</td></tr>`).join('')
         : '<tr><td colspan="5" class="text-muted">Sin labores registradas.</td></tr>';
@@ -199,13 +199,13 @@ async function loadCropActivity(cropId, bodyEl) {
         <h6 style="color:#145A32;font-weight:700;">Insumos aplicados</h6>
         <div class="table-responsive">
             <table class="table table-sm align-middle mb-2">
-                <thead><tr><th>Fecha</th><th>Insumo</th><th>Cantidad</th><th>Notas</th></tr></thead>
+                <thead><tr><th>Fecha</th><th>Insumo</th><th>Cantidad</th><th>Notas</th><th>Acciones</th></tr></thead>
                 <tbody>${inputRows}</tbody>
             </table>
         </div>
         <details class="mb-3">
             <summary style="cursor:pointer;color:#2E8B57;font-weight:600;">+ Registrar insumo</summary>
-            <form onsubmit="return saveCropInput(event, ${cropId});" class="row g-2 mt-2">
+            <form data-crop-input-form="1" onsubmit="return saveCropInput(event, ${cropId});" class="row g-2 mt-2">
                 <div class="col-6 col-md-3"><label class="form-label small">Fecha</label><input type="date" name="application_date" class="form-control form-control-sm" required value="${todayIso()}"></div>
                 <div class="col-12 col-md-5"><label class="form-label small">Insumo del inventario (opcional)</label><div class="d-flex gap-1"><select name="supply" class="form-select form-select-sm" style="flex:1;" onchange="onCropInputSupplyChange(this)"><option value="">— Sin inventario —</option>${supplyOptions}</select><button type="button" class="btn btn-sm btn-outline-secondary" onclick="openNewSupplyModal(${cropId})" title="Crear insumo nuevo">+ Nuevo</button></div></div>
                 <div class="col-6 col-md-4"><label class="form-label small">Tipo / nombre</label><input type="text" name="input_type" class="form-control form-control-sm" placeholder="Ej. Fertilizante" required></div>
@@ -267,18 +267,59 @@ async function saveCropInput(event, cropId) {
         alert('Completa fecha, tipo, cantidad y unidad.');
         return false;
     }
+    const editId = form.dataset.editId;
     try {
-        const res = await apiFetch(API_INPUTS, { method: 'POST', body: JSON.stringify(body) });
+        const url = editId ? `${API_INPUTS}${editId}/` : API_INPUTS;
+        const method = editId ? 'PUT' : 'POST';
+        const res = await apiFetch(url, { method, body: JSON.stringify(body) });
         if (!res.ok) {
             const err = await res.json().catch(() => ({}));
             alert('No se pudo guardar el insumo: ' + JSON.stringify(err));
             return false;
         }
+        form.dataset.editId = '';
         showCropDetail(cropId);
     } catch (e) {
         if (e.message !== 'session_expired') alert('Error de red al guardar el insumo.');
     }
     return false;
+}
+
+async function editCropInput(cropId, inputId) {
+    try {
+        const res = await apiFetch(`${API_INPUTS}${inputId}/`);
+        const x = await res.json();
+        const form = document.querySelector('#crop-detail-body form[data-crop-input-form]');
+        if (!form) return;
+        form.dataset.editId = String(inputId);
+        form.querySelector('[name="application_date"]').value = x.application_date || todayIso();
+        form.querySelector('[name="supply"]').value = x.supply ? String(x.supply) : '';
+        form.querySelector('[name="input_type"]').value = x.input_type || '';
+        form.querySelector('[name="quantity"]').value = x.quantity ?? '';
+        form.querySelector('[name="unit"]').value = x.unit || '';
+        form.querySelector('[name="notes"]').value = x.notes || '';
+        const details = form.closest('details');
+        if (details) details.open = true;
+        const btn = form.querySelector('button[type="submit"]');
+        if (btn) btn.textContent = 'Actualizar insumo';
+        form.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    } catch (e) {
+        if (e.message !== 'session_expired') alert('No se pudo cargar el insumo.');
+    }
+}
+
+async function deleteCropInput(cropId, inputId) {
+    if (!confirm('¿Eliminar este insumo? El stock se devolverá al inventario.')) return;
+    try {
+        const res = await apiFetch(`${API_INPUTS}${inputId}/`, { method: 'DELETE' });
+        if (!res.ok) {
+            alert('No se pudo eliminar el insumo.');
+            return;
+        }
+        showCropDetail(cropId);
+    } catch (e) {
+        if (e.message !== 'session_expired') alert('Error de red al eliminar el insumo.');
+    }
 }
 
 async function saveCropLabor(event, cropId) {
