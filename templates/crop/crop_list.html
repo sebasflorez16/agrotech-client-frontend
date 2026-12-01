@@ -56,6 +56,12 @@
             display: flex; flex-direction: column;
             max-height: 90dvh; overflow: hidden;
         }
+        /* El formulario envuelve header/body/footer: debe ser el flex container
+           para que el body scrollee y el footer (Guardar) quede visible. */
+        .modal-content.neomorphic-modal > form {
+            display: flex; flex-direction: column;
+            min-height: 0; flex: 1 1 auto; overflow: hidden;
+        }
         .modal-content.neomorphic-modal .modal-header {
             background: linear-gradient(135deg, #2E8B57 0%, #34A853 100%);
             border-radius: 20px 20px 0 0; border-bottom: none; padding: 1rem 1.5rem;
@@ -461,7 +467,7 @@
     <div id="righsidebar"></div>
     <div id="vendorjs"></div>
     <script src="/js/bootstrap.bundle.min.js"></script>
-    <script src="/js/crop/crop.js?v=20261201"></script>
+    <script src="/js/crop/crop.js?v=20261202"></script>
     <script type="module">
         import { loadLayoutComponents } from '/js/load_components.js';
         const components = {

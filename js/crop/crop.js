@@ -107,6 +107,46 @@ async function showCropDetail(id) {
         const res  = await apiFetch(`${API_BASE}crops/${id}/`);
         const c    = await res.json();
         document.getElementById('crop-detail-body').innerHTML = `<div class="row g-3"><div class="col-6"><strong>Nombre:</strong> ${c.name||'—'}</div><div class="col-6"><strong>Tipo:</strong> ${c.crop_type_name||c.crop_type||'—'}</div><div class="col-6"><strong>Variedad:</strong> ${c.variety_name||'—'}</div><div class="col-6"><strong>Parcela:</strong> ${c.parcel_name||'—'}</div><div class="col-6"><strong>Área:</strong> ${c.area||'—'} ha</div><div class="col-6"><strong>Siembra:</strong> ${c.sowing_date||'—'}</div><div class="col-6"><strong>Cosecha:</strong> ${c.harvest_date||'—'}</div><div class="col-6"><strong>R.esperado:</strong> ${c.expected_yield||'—'} t/ha</div><div class="col-6"><strong>R.real:</strong> ${c.actual_yield||'—'} t/ha</div><div class="col-6"><strong>Riego:</strong> ${c.irrigation_type||'—'}</div><div class="col-6"><strong>Responsable:</strong> ${c.manager_name||'—'}</div><div class="col-6"><strong>Proveedor:</strong> ${c.seed_supplier_name||'—'}</div><div class="col-12"><strong>Notas:</strong> ${c.notes||'—'}</div>${c.image?`<div class="col-12"><img src="${c.image}" class="img-fluid rounded" style="max-height:200px;"></div>`:''}</div>`;
+        // Seguimiento fenológico (conocimiento agronómico del ciclo)
+        const parcelId = (c.parcel && typeof c.parcel === 'object') ? c.parcel.id : c.parcel;
+        if (parcelId) {
+            try {
+                const cyRes = await apiFetch(`${API_BASE}cycles/active/?parcel_id=${parcelId}`);
+                const cycles = extractList(await cyRes.json().catch(() => []));
+                const cycle = cycles[0];
+                const bodyEl = document.getElementById('crop-detail-body');
+                if (cycle) {
+                    const stage = cycle.current_stage || {};
+                    const progress = Math.round(cycle.progress_percent || 0);
+                    const water = stage.water_need != null ? `${stage.water_need}/5` : '—';
+                    const stageDays = (stage.day_start != null) ? ` (día ${stage.day_start}–${stage.day_end})` : '';
+                    const critical = stage.is_critical
+                        ? `<div class="alert alert-warning mt-2 mb-0 py-2"><strong>Etapa crítica:</strong> ${stage.critical_alert || 'Requiere seguimiento cercano.'}</div>`
+                        : '';
+                    bodyEl.insertAdjacentHTML('beforeend', `
+                        <hr>
+                        <h6 style="color:#145A32;font-weight:700;">Seguimiento fenológico</h6>
+                        <div class="row g-3">
+                            <div class="col-12 col-md-6"><strong>Etapa actual:</strong> ${stage.name || '—'}${stageDays}</div>
+                            <div class="col-12 col-md-6"><strong>Días desde siembra:</strong> ${cycle.days_since_planting ?? '—'}</div>
+                            <div class="col-12 col-md-6"><strong>Necesidad hídrica:</strong> ${water}</div>
+                            <div class="col-12 col-md-6"><strong>Catálogo:</strong> ${cycle.crop_catalog_name || '—'}</div>
+                            <div class="col-12">
+                                <div class="d-flex justify-content-between" style="font-size:.8rem;color:#6b7280;"><span>Progreso del ciclo</span><span>${progress}%</span></div>
+                                <div class="progress" style="height:8px;"><div class="progress-bar" style="width:${progress}%;background:#2E8B57;"></div></div>
+                            </div>
+                        </div>
+                        ${critical}
+                    `);
+                } else {
+                    bodyEl.insertAdjacentHTML('beforeend', `
+                        <hr>
+                        <h6 style="color:#145A32;font-weight:700;">Seguimiento fenológico</h6>
+                        <p class="text-muted mb-0">Sin ciclo fenológico activo. Asígnalo desde la parcela en el dashboard satelital.</p>
+                    `);
+                }
+            } catch (e) { /* silencioso */ }
+        }
         getDetailModal().show();
     } catch (e) { if (e.message !== 'session_expired') console.error('Error detalle:', e); }
 }
@@ -157,26 +197,46 @@ async function showCropModal() {
     const otherTypeInput = document.getElementById('crop-type-other');
     if (otherTypeInput) { otherTypeInput.value = ''; otherTypeInput.classList.add('d-none'); }
     try {
-        const [typesRes, parcelsRes, employeesRes, suppliersRes] = await Promise.all([
+        const [typesRes, parcelsRes, employeesRes, suppliersRes, cyclesRes] = await Promise.all([
             apiFetch(`${API_BASE}types/`),
             apiFetch(API_PARCELS),
             apiFetch(API_EMPLOYEES).catch(() => null),
             apiFetch(API_SUPPLIERS).catch(() => null),
+            apiFetch(`${API_BASE}cycles/`).catch(() => null),
         ]);
-        const [types, parcels, employees, suppliers] = await Promise.all([
+        const [types, parcels, employees, suppliers, cycles] = await Promise.all([
             typesRes.json(),
             parcelsRes.json(),
             employeesRes  ? employeesRes.json().catch(() => []) : Promise.resolve([]),
             suppliersRes  ? suppliersRes.json().catch(() => []) : Promise.resolve([]),
+            cyclesRes     ? cyclesRes.json().catch(() => []) : Promise.resolve([]),
         ]);
+
+        // Parcelas: primero la API directa; si viene vacía (p. ej. por tenant),
+        // usar las parcelas referenciadas por los ciclos de cultivo.
+        let parcelItems = extractList(parcels);
+        if (!parcelItems.length) {
+            const seen = new Set();
+            extractList(cycles).forEach((cy) => {
+                const pid = (cy.parcel && typeof cy.parcel === 'object') ? cy.parcel.id : cy.parcel;
+                const pname = cy.parcel_name
+                    || (cy.parcel && typeof cy.parcel === 'object' ? cy.parcel.name : '')
+                    || (pid ? `Parcela ${pid}` : '');
+                if (pid && !seen.has(pid)) {
+                    seen.add(pid);
+                    parcelItems.push({ id: pid, name: pname });
+                }
+            });
+        }
+
         populateSelect('crop-type',         extractList(types),     'id', 'name',      'crop-type-hint',     '⚠ Sin tipos. Usa + para agregar.');
         addOtherOption('crop-type', '➕ Otro tipo (escribir)');
         if (otherTypeInput) otherTypeInput.classList.toggle('d-none', extractList(types).length > 0);
         populateSelect('crop-variety',       [],                     'id', 'name',      'crop-variety-hint',  'Selecciona primero el tipo para ver variedades.', null, false);
-        populateSelect('crop-parcel',        extractList(parcels),   'id', 'name',      'crop-parcel-hint',   '⚠ Sin parcelas.', '/templates/parcels/parcels-dashboard.html');
+        populateSelect('crop-parcel',        parcelItems,            'id', 'name',      'crop-parcel-hint',   '⚠ Sin parcelas.', '/templates/parcels/parcels-dashboard.html');
         populateSelect('crop-manager',       extractList(employees), 'id', 'full_name', 'crop-manager-hint',  '⚠ Sin empleados. Usa + para agregar.');
         populateSelect('crop-seed-supplier', extractList(suppliers), 'id', 'name',      'crop-supplier-hint', '⚠ Sin proveedores. Usa + para agregar.');
-        if (!extractList(parcels).length) {
+        if (!parcelItems.length) {
             document.getElementById('crop-no-parcel-banner').classList.remove('d-none');
         }
         document.getElementById('crop-variety-hint').classList.remove('d-none');
