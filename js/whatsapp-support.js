@@ -16,6 +16,10 @@
     function buildMessage() {
         var page = (document.title || '').trim().slice(0, 80);
         var where = page || window.location.pathname;
+        var custom = (window.AGROTECH_WA_MESSAGE || '').trim();
+        if (custom) {
+            return custom + ' (Página: ' + where + ')';
+        }
         return 'Hola, necesito ayuda con AgroTech Digital. Estoy en "' + where +
             '" y tengo un problema: ';
     }
