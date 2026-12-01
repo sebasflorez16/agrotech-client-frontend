@@ -20,6 +20,9 @@ const API_VARIETY   = `${BACKEND}/api/crop/varieties/`;
 const API_PARCELS   = `${BACKEND}/api/parcels/parcel/`;
 const API_EMPLOYEES = `${BACKEND}/api/RRHH/empleados/`;
 const API_SUPPLIERS = `${BACKEND}/api/inventario/suppliers/`;
+const API_INPUTS    = `${BACKEND}/api/crop/inputs/`;
+const API_LABORS    = `${BACKEND}/api/labores/labores/`;
+const API_SUPPLIES  = `${BACKEND}/api/inventario/supplies/`;
 
 function authHeaders() {
     const token = localStorage.getItem('accessToken');
@@ -148,7 +151,165 @@ async function showCropDetail(id) {
             } catch (e) { /* silencioso */ }
         }
         getDetailModal().show();
+        loadCropActivity(id, document.getElementById('crop-detail-body'));
     } catch (e) { if (e.message !== 'session_expired') console.error('Error detalle:', e); }
+}
+
+function todayIso() {
+    const d = new Date();
+    const local = new Date(d.getTime() - d.getTimezoneOffset() * 60000);
+    return local.toISOString().slice(0, 10);
+}
+
+async function loadCropActivity(cropId, bodyEl) {
+    if (!bodyEl) return;
+    let inputs = [], labors = [], supplies = [], employees = [];
+    try {
+        const [iRes, lRes, sRes, eRes] = await Promise.all([
+            apiFetch(`${API_INPUTS}?crop=${cropId}`).catch(() => null),
+            apiFetch(`${API_LABORS}?cultivo=${cropId}`).catch(() => null),
+            apiFetch(API_SUPPLIES).catch(() => null),
+            apiFetch(API_EMPLOYEES).catch(() => null),
+        ]);
+        inputs = iRes ? extractList(await iRes.json().catch(() => [])) : [];
+        labors = lRes ? extractList(await lRes.json().catch(() => [])) : [];
+        supplies = sRes ? extractList(await sRes.json().catch(() => [])) : [];
+        employees = eRes ? extractList(await eRes.json().catch(() => [])) : [];
+    } catch (e) { /* silencioso */ }
+
+    const inputRows = inputs.length
+        ? inputs.map((x) => `<tr><td>${x.application_date || '—'}</td><td>${x.supply_name || x.input_type || '—'}</td><td>${x.quantity} ${x.unit || ''}</td><td>${x.notes || '—'}</td></tr>`).join('')
+        : '<tr><td colspan="4" class="text-muted">Sin insumos registrados.</td></tr>';
+    const laborRows = labors.length
+        ? labors.map((l) => `<tr><td>${l.fecha_programada || '—'}</td><td>${l.nombre || '—'}</td><td>${l.estado || '—'}</td><td>${(l.responsables_nombres || []).join(', ') || '—'}</td><td>${l.observaciones || '—'}</td></tr>`).join('')
+        : '<tr><td colspan="5" class="text-muted">Sin labores registradas.</td></tr>';
+    const supplyOptions = supplies.map((s) => {
+        const name = String(s.name || '').replace(/"/g, '&quot;');
+        const unit = String(s.unit || 'unidades').replace(/"/g, '&quot;');
+        return `<option value="${s.id}" data-name="${name}" data-unit="${unit}">${s.name} (${s.quantity ?? '—'} ${s.unit || ''})</option>`;
+    }).join('');
+    const employeeOptions = employees.map((e) => {
+        const label = e.full_name || `${e.first_name || ''} ${e.last_name || ''}`.trim() || `Empleado ${e.id}`;
+        return `<option value="${e.id}">${label}</option>`;
+    }).join('');
+
+    bodyEl.insertAdjacentHTML('beforeend', `
+        <hr>
+        <h6 style="color:#145A32;font-weight:700;">Insumos aplicados</h6>
+        <div class="table-responsive">
+            <table class="table table-sm align-middle mb-2">
+                <thead><tr><th>Fecha</th><th>Insumo</th><th>Cantidad</th><th>Notas</th></tr></thead>
+                <tbody>${inputRows}</tbody>
+            </table>
+        </div>
+        <details class="mb-3">
+            <summary style="cursor:pointer;color:#2E8B57;font-weight:600;">+ Registrar insumo</summary>
+            <form onsubmit="return saveCropInput(event, ${cropId});" class="row g-2 mt-2">
+                <div class="col-6 col-md-3"><label class="form-label small">Fecha</label><input type="date" name="application_date" class="form-control form-control-sm" required value="${todayIso()}"></div>
+                <div class="col-12 col-md-5"><label class="form-label small">Insumo del inventario (opcional)</label><select name="supply" class="form-select form-select-sm" onchange="onCropInputSupplyChange(this)"><option value="">— Sin inventario —</option>${supplyOptions}</select></div>
+                <div class="col-6 col-md-4"><label class="form-label small">Tipo / nombre</label><input type="text" name="input_type" class="form-control form-control-sm" placeholder="Ej. Fertilizante" required></div>
+                <div class="col-4 col-md-2"><label class="form-label small">Cantidad</label><input type="number" step="0.01" min="0.01" name="quantity" class="form-control form-control-sm" required></div>
+                <div class="col-4 col-md-2"><label class="form-label small">Unidad</label><input type="text" name="unit" class="form-control form-control-sm" value="unidades" required></div>
+                <div class="col-12 col-md-8"><label class="form-label small">Notas</label><input type="text" name="notes" class="form-control form-control-sm"></div>
+                <div class="col-12"><button class="btn btn-sm btn-success" type="submit">Guardar insumo</button></div>
+            </form>
+        </details>
+
+        <hr>
+        <h6 style="color:#145A32;font-weight:700;">Labores</h6>
+        <div class="table-responsive">
+            <table class="table table-sm align-middle mb-2">
+                <thead><tr><th>Fecha</th><th>Labor</th><th>Estado</th><th>Responsable</th><th>Notas</th></tr></thead>
+                <tbody>${laborRows}</tbody>
+            </table>
+        </div>
+        <details class="mb-2">
+            <summary style="cursor:pointer;color:#2E8B57;font-weight:600;">+ Registrar labor</summary>
+            <form onsubmit="return saveCropLabor(event, ${cropId});" class="row g-2 mt-2">
+                <div class="col-6 col-md-3"><label class="form-label small">Fecha</label><input type="date" name="fecha_programada" class="form-control form-control-sm" required value="${todayIso()}"></div>
+                <div class="col-12 col-md-5"><label class="form-label small">Labor</label><input type="text" name="nombre" class="form-control form-control-sm" placeholder="Ej. Fertilización" required></div>
+                <div class="col-6 col-md-4"><label class="form-label small">Tipo</label><input type="text" name="tipo" class="form-control form-control-sm" placeholder="Ej. Fertilización"></div>
+                <div class="col-6 col-md-3"><label class="form-label small">Estado</label><select name="estado" class="form-select form-select-sm"><option value="pendiente">Pendiente</option><option value="en_progreso">En progreso</option><option value="completada">Completada</option><option value="cancelada">Cancelada</option></select></div>
+                <div class="col-12 col-md-5"><label class="form-label small">Responsable (opcional)</label><select name="responsable" class="form-select form-select-sm"><option value="">—</option>${employeeOptions}</select></div>
+                <div class="col-12 col-md-4"><label class="form-label small">Notas</label><input type="text" name="observaciones" class="form-control form-control-sm"></div>
+                <div class="col-12"><button class="btn btn-sm btn-success" type="submit">Guardar labor</button></div>
+            </form>
+        </details>
+    `);
+}
+
+function onCropInputSupplyChange(sel) {
+    const form = sel.closest('form');
+    if (!form) return;
+    const opt = sel.options[sel.selectedIndex];
+    if (!opt || !opt.value) return;
+    const typeInput = form.querySelector('[name="input_type"]');
+    const unitInput = form.querySelector('[name="unit"]');
+    if (typeInput && opt.dataset.name) typeInput.value = opt.dataset.name;
+    if (unitInput && opt.dataset.unit) unitInput.value = opt.dataset.unit;
+}
+
+async function saveCropInput(event, cropId) {
+    event.preventDefault();
+    const form = event.target;
+    const data = Object.fromEntries(new FormData(form).entries());
+    const body = {
+        crop: cropId,
+        supply: data.supply ? Number(data.supply) : null,
+        input_type: (data.input_type || '').trim(),
+        quantity: Number(data.quantity),
+        unit: (data.unit || '').trim(),
+        application_date: data.application_date,
+        notes: data.notes || '',
+    };
+    if (!body.input_type || !body.application_date || !(body.quantity > 0) || !body.unit) {
+        alert('Completa fecha, tipo, cantidad y unidad.');
+        return false;
+    }
+    try {
+        const res = await apiFetch(API_INPUTS, { method: 'POST', body: JSON.stringify(body) });
+        if (!res.ok) {
+            const err = await res.json().catch(() => ({}));
+            alert('No se pudo guardar el insumo: ' + JSON.stringify(err));
+            return false;
+        }
+        showCropDetail(cropId);
+    } catch (e) {
+        if (e.message !== 'session_expired') alert('Error de red al guardar el insumo.');
+    }
+    return false;
+}
+
+async function saveCropLabor(event, cropId) {
+    event.preventDefault();
+    const form = event.target;
+    const data = Object.fromEntries(new FormData(form).entries());
+    const body = {
+        nombre: (data.nombre || '').trim(),
+        tipo: (data.tipo || '').trim() || null,
+        cultivo_principal: cropId,
+        cultivos: [cropId],
+        fecha_programada: data.fecha_programada,
+        estado: data.estado || 'pendiente',
+        observaciones: data.observaciones || '',
+    };
+    if (data.responsable) body.responsables = [Number(data.responsable)];
+    if (!body.nombre || !body.fecha_programada) {
+        alert('Completa la labor y la fecha.');
+        return false;
+    }
+    try {
+        const res = await apiFetch(API_LABORS, { method: 'POST', body: JSON.stringify(body) });
+        if (!res.ok) {
+            const err = await res.json().catch(() => ({}));
+            alert('No se pudo guardar la labor: ' + JSON.stringify(err));
+            return false;
+        }
+        showCropDetail(cropId);
+    } catch (e) {
+        if (e.message !== 'session_expired') alert('Error de red al guardar la labor.');
+    }
+    return false;
 }
 
 async function editCrop(id) {
