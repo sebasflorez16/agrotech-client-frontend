@@ -65,6 +65,21 @@ function getAddSupplierModal() { return _addSupplierModal = _addSupplierModal ||
 
 let editingCropId = null;
 
+function cropStatus(c) {
+    const start = c.sowing_date ? new Date(c.sowing_date) : null;
+    const end = c.harvest_date ? new Date(c.harvest_date) : null;
+    const today = new Date();
+    if (!start || isNaN(start)) return '<span class="badge bg-secondary">Sin fecha</span>';
+    if (end && !isNaN(end) && today >= end) return '<span class="badge bg-success">Cosechado</span>';
+    let progress = null;
+    if (end && !isNaN(end) && end > start) {
+        progress = Math.max(0, Math.min(100, Math.round(((today - start) / (end - start)) * 100)));
+    }
+    const days = Math.max(0, Math.floor((today - start) / 86400000));
+    const label = progress != null ? `En curso · ${progress}%` : `Activo · ${days} d`;
+    return `<span class="badge bg-success">${label}</span>`;
+}
+
 async function loadCropTable() {
     try {
         const res   = await apiFetch(`${API_BASE}crops/`);
@@ -81,7 +96,7 @@ async function loadCropTable() {
         document.getElementById('crop-table-card').style.display   = '';
         crops.forEach(c => {
             const tr = document.createElement('tr');
-            tr.innerHTML = `<td>${c.name||'—'}</td><td>${c.crop_type_name||c.crop_type||'—'}</td><td>${c.variety_name||'—'}</td><td>${c.parcel_name||'—'}</td><td>${c.area||'—'}</td><td>${c.sowing_date||'—'}</td><td>${c.harvest_date||'—'}</td><td>${c.manager_name||'—'}</td><td><button class="btn btn-sm btn-info me-1" onclick="showCropDetail(${c.id})"><i class="bi bi-eye"></i></button><button class="btn btn-sm btn-warning me-1" onclick="editCrop(${c.id})"><i class="bi bi-pencil"></i></button><button class="btn btn-sm btn-danger" onclick="deleteCrop(${c.id})"><i class="bi bi-trash"></i></button></td>`;
+            tr.innerHTML = `<td>${c.name||'—'}</td><td>${c.crop_type_name||c.crop_type||'—'}</td><td>${c.variety_name||'—'}</td><td>${c.parcel_name||'—'}</td><td>${c.area||'—'}</td><td>${c.sowing_date||'—'}</td><td>${c.harvest_date||'—'}</td><td>${cropStatus(c)}</td><td>${c.manager_name||'—'}</td><td><button class="btn btn-sm btn-info me-1" onclick="showCropDetail(${c.id})" title="Ver detalle"><i class="bi bi-eye"></i></button><button class="btn btn-sm btn-warning me-1" onclick="editCrop(${c.id})" title="Editar"><i class="bi bi-pencil"></i></button><button class="btn btn-sm btn-danger" onclick="deleteCrop(${c.id})" title="Eliminar"><i class="bi bi-trash"></i></button></td>`;
             tbody.appendChild(tr);
         });
     } catch (e) { if (e.message !== 'session_expired') console.error('Error al cargar cultivos:', e); }
@@ -139,6 +154,8 @@ async function showCropModal() {
     document.getElementById('cropModalLabel').textContent = 'Nuevo Cultivo';
     document.getElementById('crop-no-parcel-banner').classList.add('d-none');
     document.getElementById('crop-variety-hint').classList.add('d-none');
+    const otherTypeInput = document.getElementById('crop-type-other');
+    if (otherTypeInput) { otherTypeInput.value = ''; otherTypeInput.classList.add('d-none'); }
     try {
         const [typesRes, parcelsRes, employeesRes, suppliersRes] = await Promise.all([
             apiFetch(`${API_BASE}types/`),
@@ -153,6 +170,8 @@ async function showCropModal() {
             suppliersRes  ? suppliersRes.json().catch(() => []) : Promise.resolve([]),
         ]);
         populateSelect('crop-type',         extractList(types),     'id', 'name',      'crop-type-hint',     '⚠ Sin tipos. Usa + para agregar.');
+        addOtherOption('crop-type', '➕ Otro tipo (escribir)');
+        if (otherTypeInput) otherTypeInput.classList.toggle('d-none', extractList(types).length > 0);
         populateSelect('crop-variety',       [],                     'id', 'name',      'crop-variety-hint',  'Selecciona primero el tipo para ver variedades.', null, false);
         populateSelect('crop-parcel',        extractList(parcels),   'id', 'name',      'crop-parcel-hint',   '⚠ Sin parcelas.', '/templates/parcels/parcels-dashboard.html');
         populateSelect('crop-manager',       extractList(employees), 'id', 'full_name', 'crop-manager-hint',  '⚠ Sin empleados. Usa + para agregar.');
@@ -196,6 +215,16 @@ function populateSelect(selectId, items, valueKey, labelKey, hintId, emptyHint, 
     });
 }
 
+function addOtherOption(selectId, label) {
+    const sel = document.getElementById(selectId);
+    if (!sel) return;
+    if (Array.from(sel.options).some(o => o.value === '__other__')) return;
+    const opt = document.createElement('option');
+    opt.value = '__other__';
+    opt.textContent = label;
+    sel.appendChild(opt);
+}
+
 async function loadVarieties(cropTypeId) {
     const sel  = document.getElementById('crop-variety');
     const hint = document.getElementById('crop-variety-hint');
@@ -217,6 +246,41 @@ async function saveCrop(e) {
     const formData = new FormData(document.getElementById('crop-form'));
     const body = {};
     for (const [key, val] of formData.entries()) { if (key !== 'image' && val !== '') body[key] = val; }
+
+    // Tipo de cultivo escrito por el usuario ("Otro"): crearlo y usarlo.
+    const otherInput = document.getElementById('crop-type-other');
+    const otherType = otherInput ? otherInput.value.trim() : '';
+    if (otherType) {
+        try {
+            const tr = await apiFetch(`${API_BASE}types/`, {
+                method: 'POST',
+                body: JSON.stringify({ name: otherType })
+            });
+            if (tr.ok) {
+                const t = await tr.json();
+                body.crop_type = t.id;
+            } else {
+                // Puede existir ya: buscarlo por nombre y reutilizarlo.
+                const listRes = await apiFetch(`${API_BASE}types/`);
+                const list = extractList(await listRes.json().catch(() => []));
+                const existing = list.find(t => (t.name || '').toLowerCase() === otherType.toLowerCase());
+                if (existing) {
+                    body.crop_type = existing.id;
+                } else {
+                    const err = await tr.json().catch(() => ({}));
+                    alert('No se pudo crear el tipo de cultivo: ' + JSON.stringify(err));
+                    return;
+                }
+            }
+        } catch (err) {
+            if (err.message !== 'session_expired') alert('Error creando el tipo de cultivo.');
+            return;
+        }
+    } else if (body.crop_type === '__other__') {
+        alert('Escribe el tipo de cultivo o selecciónalo de la lista.');
+        return;
+    }
+
     const url    = editingCropId ? `${API_BASE}crops/${editingCropId}/` : `${API_BASE}crops/`;
     const method = editingCropId ? 'PUT' : 'POST';
     try {
@@ -338,11 +402,18 @@ document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('btn-new-crop-empty')?.addEventListener('click', () => { editingCropId = null; showCropModal(); });
     document.getElementById('crop-form')?.addEventListener('submit', saveCrop);
     document.getElementById('crop-type')?.addEventListener('change', (e) => {
-        if (e.target.value) loadVarieties(e.target.value);
-        else {
+        const other = document.getElementById('crop-type-other');
+        if (other) other.classList.toggle('d-none', e.target.value !== '__other__');
+        if (e.target.value && e.target.value !== '__other__') {
+            loadVarieties(e.target.value);
+        } else {
             populateSelect('crop-variety', [], 'id', 'name', 'crop-variety-hint', 'Selecciona primero el tipo.', null, true);
             document.getElementById('crop-variety-hint').classList.remove('d-none');
         }
+    });
+    document.getElementById('crop-type-other')?.addEventListener('input', (e) => {
+        const sel = document.getElementById('crop-type');
+        if (sel && e.target.value.trim()) sel.value = '__other__';
     });
     document.getElementById('btn-add-type')?.addEventListener('click', openAddTypeModal);
     document.getElementById('btn-add-variety')?.addEventListener('click', openAddVarietyModal);

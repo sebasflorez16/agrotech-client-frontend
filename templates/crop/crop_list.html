@@ -62,7 +62,10 @@
         }
         .modal-content.neomorphic-modal .modal-header .modal-title { color: #fff; font-weight: 700; }
         .modal-content.neomorphic-modal .modal-header .btn-close { filter: invert(1) brightness(2); }
-        .modal-content.neomorphic-modal .modal-body { padding: 1.5rem; flex: 1 1 auto; overflow-y: auto; }
+        .modal-content.neomorphic-modal .modal-body {
+            padding: 1.5rem; flex: 1 1 auto; overflow-y: auto;
+            min-height: 0; -webkit-overflow-scrolling: touch;
+        }
         .modal-content.neomorphic-modal .form-label {
             font-weight: 600; font-size: .84rem; color: #374151; margin-bottom: 4px;
         }
@@ -78,7 +81,14 @@
             box-shadow: inset 4px 4px 8px rgba(0,0,0,.12), inset -2px -2px 6px rgba(255,255,255,.7), 0 0 0 2.5px #34A85355;
         }
         .modal-content.neomorphic-modal .modal-footer {
-            background: transparent; border-top: 1px solid rgba(0,0,0,.07); padding: .75rem 1.5rem 1.25rem;
+            background: #e8edf2; border-top: 1px solid rgba(0,0,0,.07);
+            padding: .75rem 1.5rem 1.25rem; flex-shrink: 0;
+            position: sticky; bottom: 0; z-index: 5;
+        }
+        @media (max-width: 575.98px) {
+            #cropModal .modal-content.neomorphic-modal { max-height: 100dvh; border-radius: 0; }
+            #cropModal .modal-body { padding: 1rem; }
+            #cropModal .modal-footer { padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
         }
     </style>
 </head>
@@ -152,6 +162,7 @@
                             <th>Área (ha)</th>
                             <th>Siembra</th>
                             <th>Cosecha</th>
+                            <th>Estado</th>
                             <th>Responsable</th>
                             <th>Acciones</th>
                         </tr>
@@ -211,6 +222,9 @@
                     <button type="button" class="btn-add-inline" id="btn-add-type" title="Agregar tipo"><i class="fa fa-plus"></i></button>
                   </div>
                   <div id="crop-type-hint" class="form-text text-warning d-none"></div>
+                  <input type="text" class="form-control mt-2 d-none" id="crop-type-other"
+                         placeholder="Escribe el tipo de cultivo (ej. Arroz)">
+                  <div class="form-text text-muted">¿No aparece tu cultivo? Elige “Otro tipo” o escríbelo aquí.</div>
                 </div>
 
                 <!-- Variedad (encadenada al tipo) -->
@@ -447,7 +461,7 @@
     <div id="righsidebar"></div>
     <div id="vendorjs"></div>
     <script src="/js/bootstrap.bundle.min.js"></script>
-    <script src="/js/crop/crop.js"></script>
+    <script src="/js/crop/crop.js?v=20261201"></script>
     <script type="module">
         import { loadLayoutComponents } from '/js/load_components.js';
         const components = {
