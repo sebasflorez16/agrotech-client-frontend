@@ -464,10 +464,66 @@
       </div>
     </div>
 
+    <div class="modal fade" id="newSupplyModal" tabindex="-1" aria-hidden="true">
+      <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content neomorphic-modal">
+          <div class="modal-header">
+            <h5 class="modal-title">Nuevo insumo de inventario</h5>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+          </div>
+          <div class="modal-body">
+            <form id="new-supply-form" onsubmit="return saveNewSupply(event);">
+              <div class="mb-2">
+                <label class="form-label small">Nombre</label>
+                <input type="text" name="name" class="form-control form-control-sm" required placeholder="Ej. Urea 46%">
+              </div>
+              <div class="row g-2">
+                <div class="col-6">
+                  <label class="form-label small">Unidad</label>
+                  <select name="unit" class="form-select form-select-sm">
+                    <option value="unidades">Unidades</option>
+                    <option value="kilos">Kilos</option>
+                    <option value="gramos">Gramos</option>
+                    <option value="litros">Litros</option>
+                    <option value="mililitros">Mililitros</option>
+                    <option value="galones">Galones</option>
+                    <option value="bultos">Bultos</option>
+                    <option value="sacos">Sacos</option>
+                    <option value="toneladas">Toneladas</option>
+                    <option value="libras">Libras</option>
+                    <option value="onzas">Onzas</option>
+                    <option value="metros">Metros</option>
+                    <option value="hectáreas">Hectáreas</option>
+                    <option value="otros">Otros</option>
+                  </select>
+                </div>
+                <div class="col-6">
+                  <label class="form-label small">Cantidad (stock)</label>
+                  <input type="number" step="0.01" min="0" name="quantity" class="form-control form-control-sm" required value="0">
+                </div>
+                <div class="col-6">
+                  <label class="form-label small">Valor unitario (opcional)</label>
+                  <input type="number" step="0.01" min="0" name="unit_value" class="form-control form-control-sm">
+                </div>
+                <div class="col-6">
+                  <label class="form-label small">Almacén</label>
+                  <select name="warehouse_id" class="form-select form-select-sm" required></select>
+                </div>
+              </div>
+              <div class="mt-3 d-flex justify-content-end gap-2">
+                <button type="button" class="btn btn-sm btn-secondary" data-bs-dismiss="modal">Cancelar</button>
+                <button type="submit" class="btn btn-sm btn-success">Crear insumo</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <div id="righsidebar"></div>
     <div id="vendorjs"></div>
     <script src="/js/bootstrap.bundle.min.js"></script>
-    <script src="/js/crop/crop.js?v=20261205"></script>
+    <script src="/js/crop/crop.js?v=20261206"></script>
     <script type="module">
         import { loadLayoutComponents } from '/js/load_components.js';
         const components = {

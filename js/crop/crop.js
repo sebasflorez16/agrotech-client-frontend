@@ -23,6 +23,7 @@ const API_SUPPLIERS = `${BACKEND}/api/inventario/suppliers/`;
 const API_INPUTS    = `${BACKEND}/api/crop/inputs/`;
 const API_LABORS    = `${BACKEND}/api/labores/labores/`;
 const API_SUPPLIES  = `${BACKEND}/api/inventario/supplies/`;
+const API_WAREHOUSES = `${BACKEND}/api/inventario/warehouses/`;
 
 function authHeaders() {
     const token = localStorage.getItem('accessToken');
@@ -206,7 +207,7 @@ async function loadCropActivity(cropId, bodyEl) {
             <summary style="cursor:pointer;color:#2E8B57;font-weight:600;">+ Registrar insumo</summary>
             <form onsubmit="return saveCropInput(event, ${cropId});" class="row g-2 mt-2">
                 <div class="col-6 col-md-3"><label class="form-label small">Fecha</label><input type="date" name="application_date" class="form-control form-control-sm" required value="${todayIso()}"></div>
-                <div class="col-12 col-md-5"><label class="form-label small">Insumo del inventario (opcional)</label><select name="supply" class="form-select form-select-sm" onchange="onCropInputSupplyChange(this)"><option value="">— Sin inventario —</option>${supplyOptions}</select></div>
+                <div class="col-12 col-md-5"><label class="form-label small">Insumo del inventario (opcional)</label><div class="d-flex gap-1"><select name="supply" class="form-select form-select-sm" style="flex:1;" onchange="onCropInputSupplyChange(this)"><option value="">— Sin inventario —</option>${supplyOptions}</select><button type="button" class="btn btn-sm btn-outline-secondary" onclick="openNewSupplyModal(${cropId})" title="Crear insumo nuevo">+ Nuevo</button></div></div>
                 <div class="col-6 col-md-4"><label class="form-label small">Tipo / nombre</label><input type="text" name="input_type" class="form-control form-control-sm" placeholder="Ej. Fertilizante" required></div>
                 <div class="col-4 col-md-2"><label class="form-label small">Cantidad</label><input type="number" step="0.01" min="0.01" name="quantity" class="form-control form-control-sm" required></div>
                 <div class="col-4 col-md-2"><label class="form-label small">Unidad</label><input type="text" name="unit" class="form-control form-control-sm" value="unidades" required></div>
@@ -308,6 +309,71 @@ async function saveCropLabor(event, cropId) {
         showCropDetail(cropId);
     } catch (e) {
         if (e.message !== 'session_expired') alert('Error de red al guardar la labor.');
+    }
+    return false;
+}
+
+let _newSupplyModal = null;
+let _warehousesCache = null;
+
+function getNewSupplyModal() {
+    return _newSupplyModal = _newSupplyModal || new bootstrap.Modal(document.getElementById('newSupplyModal'));
+}
+
+async function loadWarehouses() {
+    if (_warehousesCache) return _warehousesCache;
+    try {
+        const res = await apiFetch(API_WAREHOUSES);
+        _warehousesCache = extractList(await res.json().catch(() => []));
+        return _warehousesCache;
+    } catch (e) {
+        return [];
+    }
+}
+
+async function openNewSupplyModal(cropId) {
+    const modalEl = document.getElementById('newSupplyModal');
+    if (!modalEl) return;
+    const form = document.getElementById('new-supply-form');
+    form.reset();
+    form.querySelector('[name="quantity"]').value = '0';
+    const select = form.querySelector('[name="warehouse_id"]');
+    select.innerHTML = '<option value="">Cargando almacenes…</option>';
+    const warehouses = await loadWarehouses();
+    select.innerHTML = warehouses.length
+        ? warehouses.map((w) => `<option value="${w.id}">${w.name}</option>`).join('')
+        : '<option value="">Sin almacenes: crea uno en Inventario</option>';
+    modalEl.dataset.cropId = String(cropId);
+    getNewSupplyModal().show();
+}
+
+async function saveNewSupply(event) {
+    event.preventDefault();
+    const form = event.target;
+    const data = Object.fromEntries(new FormData(form).entries());
+    if (!data.name || !data.warehouse_id) {
+        alert('Completa nombre y almacén.');
+        return false;
+    }
+    const body = {
+        name: (data.name || '').trim(),
+        unit: data.unit || 'unidades',
+        quantity: Number(data.quantity || 0),
+        unit_value: data.unit_value ? Number(data.unit_value) : null,
+        warehouse_id: Number(data.warehouse_id),
+    };
+    try {
+        const res = await apiFetch(API_SUPPLIES, { method: 'POST', body: JSON.stringify(body) });
+        const payload = await res.json().catch(() => ({}));
+        if (!res.ok) {
+            alert('No se pudo crear el insumo: ' + JSON.stringify(payload));
+            return false;
+        }
+        getNewSupplyModal().hide();
+        const cropId = document.getElementById('newSupplyModal').dataset.cropId;
+        if (cropId) showCropDetail(Number(cropId));
+    } catch (e) {
+        if (e.message !== 'session_expired') alert('Error de red al crear el insumo.');
     }
     return false;
 }
