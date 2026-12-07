@@ -133,7 +133,7 @@
             ].map(l =>
                 '<div class="limit-box"><div class="limit-value">' + l.v + '</div><div class="limit-label">' + l.l + '</div></div>'
             ).join('');
-            const ctaHref = isFree ? '/register' : ('checkout.html?plan=' + plan.tier + '&cycle=monthly');
+            const ctaHref = isFree ? '/templates/authentication/register.html?plan=free&trial=14' : ('checkout.html?plan=' + plan.tier + '&cycle=monthly');
             container.innerHTML =
                 '<div class="plan-header"><span class="plan-badge">' + meta.badge + '</span><h1 class="plan-name">' + plan.name + '</h1></div>' +
                 '<p class="plan-tagline">' + meta.tagline + '</p>' +
